@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+# Next.js build output
+frontend/.next/
+frontend/out/
+
+# Environment & Secrets (NEVER commit real MongoDB passwords!)
+.env
+.env.*
+backend/.env
+frontend/.env.local
+!backend/.env.example
+
+# Local runtime cache
+backend/data/db.json
+
+# OS / IDE / Logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+frontend/tsconfig.tsbuildinfo

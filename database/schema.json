@@ -1,0 +1,142 @@
+{
+  "database": "whiteboard_db",
+  "engine": "MongoDB (Mongoose ODM)",
+  "collections": {
+    "users": {
+      "description": "Registered user accounts and active single-session tracking.",
+      "indexes": [
+        { "field": "id", "unique": true },
+        { "field": "email", "unique": true }
+      ],
+      "schema": {
+        "bsonType": "object",
+        "required": ["id", "username", "email", "password"],
+        "properties": {
+          "id": {
+            "bsonType": "string",
+            "description": "UUID v4 user identifier"
+          },
+          "username": {
+            "bsonType": "string",
+            "description": "Display username (trimmed, min 3 chars)"
+          },
+          "email": {
+            "bsonType": "string",
+            "description": "Lowercase unique email address"
+          },
+          "password": {
+            "bsonType": "string",
+            "description": "scrypt hashed password in salt:hash format"
+          },
+          "activeSessionId": {
+            "bsonType": ["string", "null"],
+            "description": "Current active JWT session identifier"
+          },
+          "createdAt": {
+            "bsonType": "string",
+            "description": "ISO 8601 creation timestamp"
+          }
+        }
+      }
+    },
+    "boards": {
+      "description": "Collaborative whiteboard documents, canvas elements, comments, chat messages, background settings, and collaborators.",
+      "indexes": [
+        { "field": "boardId", "unique": true },
+        { "field": "ownerId", "unique": false }
+      ],
+      "schema": {
+        "bsonType": "object",
+        "required": ["boardId"],
+        "properties": {
+          "boardId": {
+            "bsonType": "string",
+            "description": "UUID v4 board identifier (first 8 chars also used as invite code)"
+          },
+          "title": {
+            "bsonType": "string",
+            "description": "Board title"
+          },
+          "ownerId": {
+            "bsonType": ["string", "null"],
+            "description": "References users.id (null for guest boards)"
+          },
+          "ownerName": {
+            "bsonType": "string",
+            "description": "Owner username snapshot"
+          },
+          "collaboratorsDetails": {
+            "bsonType": "array",
+            "items": {
+              "bsonType": "object",
+              "required": ["userId", "username"],
+              "properties": {
+                "userId": { "bsonType": "string" },
+                "username": { "bsonType": "string" },
+                "email": { "bsonType": "string" },
+                "role": { "bsonType": "string", "enum": ["editor", "viewer"] },
+                "addedAt": { "bsonType": "string" }
+              }
+            }
+          },
+          "background": {
+            "bsonType": "object",
+            "properties": {
+              "type": { "bsonType": "string", "enum": ["plain", "grid", "dots", "lines"] },
+              "bgColor": { "bsonType": "string" },
+              "patternColor": { "bsonType": "string" }
+            }
+          },
+          "elements": {
+            "bsonType": "array",
+            "description": "Array of Konva canvas objects (pen, marker, highlighter, shapes with labels, arrows, text, sticky notes, images, with optional locked and groupId fields)"
+          },
+          "comments": {
+            "bsonType": "array",
+            "description": "Pinned canvas comments with coordinates, replies, and resolved state",
+            "items": {
+              "bsonType": "object",
+              "required": ["id", "x", "y", "text"],
+              "properties": {
+                "id": { "bsonType": "string" },
+                "x": { "bsonType": "number" },
+                "y": { "bsonType": "number" },
+                "authorId": { "bsonType": ["string", "null"] },
+                "authorName": { "bsonType": "string" },
+                "authorColor": { "bsonType": "string" },
+                "text": { "bsonType": "string" },
+                "resolved": { "bsonType": "bool" },
+                "createdAt": { "bsonType": "string" },
+                "replies": { "bsonType": "array" }
+              }
+            }
+          },
+          "chatMessages": {
+            "bsonType": "array",
+            "description": "Recent room chat messages for the board (up to 200 messages)",
+            "items": {
+              "bsonType": "object",
+              "required": ["id", "text"],
+              "properties": {
+                "id": { "bsonType": "string" },
+                "authorId": { "bsonType": ["string", "null"] },
+                "authorName": { "bsonType": "string" },
+                "authorColor": { "bsonType": "string" },
+                "text": { "bsonType": "string" },
+                "createdAt": { "bsonType": "string" }
+              }
+            }
+          },
+          "createdAt": {
+            "bsonType": "string",
+            "description": "ISO 8601 creation timestamp"
+          },
+          "updatedAt": {
+            "bsonType": "string",
+            "description": "ISO 8601 last modification timestamp"
+          }
+        }
+      }
+    }
+  }
+}
