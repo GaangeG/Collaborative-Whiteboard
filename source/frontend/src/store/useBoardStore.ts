@@ -195,6 +195,8 @@ interface BoardState {
 
   bringToFront: (ids: string[]) => void;
   sendToBack: (ids: string[]) => void;
+  bringForward: (ids: string[]) => void;
+  sendBackward: (ids: string[]) => void;
   toggleLockElements: (ids: string[]) => BoardElement[];
   groupElements: (ids: string[], newGroupId: string) => BoardElement[] | null;
   ungroupElements: (ids: string[]) => BoardElement[] | null;
@@ -475,6 +477,46 @@ export const useBoardStore = create<BoardState>((set) => ({
       past: [...state.past.slice(-59), state.elements],
       future: [],
       elements: newElements
+    };
+  }),
+
+  bringForward: (ids) => set((state) => {
+    const idSet = new Set(ids);
+    const next = [...state.elements];
+    let changed = false;
+    for (let i = next.length - 2; i >= 0; i--) {
+      if (idSet.has(next[i].id) && !idSet.has(next[i + 1].id)) {
+        const tmp = next[i];
+        next[i] = next[i + 1];
+        next[i + 1] = tmp;
+        changed = true;
+      }
+    }
+    if (!changed) return state;
+    return {
+      past: [...state.past.slice(-59), state.elements],
+      future: [],
+      elements: next,
+    };
+  }),
+
+  sendBackward: (ids) => set((state) => {
+    const idSet = new Set(ids);
+    const next = [...state.elements];
+    let changed = false;
+    for (let i = 1; i < next.length; i++) {
+      if (idSet.has(next[i].id) && !idSet.has(next[i - 1].id)) {
+        const tmp = next[i];
+        next[i] = next[i - 1];
+        next[i - 1] = tmp;
+        changed = true;
+      }
+    }
+    if (!changed) return state;
+    return {
+      past: [...state.past.slice(-59), state.elements],
+      future: [],
+      elements: next,
     };
   }),
 

@@ -73,6 +73,9 @@ const API_MESSAGES = {
     leftBoard: 'Panodan ayrıldınız.',
     boardDeleted: 'Pano başarıyla silindi.',
     boardDeleteError: 'Pano silinirken bir hata oluştu.',
+    boardNotFound: 'Pano bulunamadı.',
+    boardDuplicateError: 'Pano kopyalanırken bir hata oluştu.',
+    boardCopySuffix: 'Kopya',
     untitledBoard: 'İsimsiz Pano',
   },
   en: {
@@ -123,6 +126,9 @@ const API_MESSAGES = {
     leftBoard: 'You left the board.',
     boardDeleted: 'Board deleted successfully.',
     boardDeleteError: 'An error occurred while deleting the board.',
+    boardNotFound: 'Board not found.',
+    boardDuplicateError: 'An error occurred while duplicating the board.',
+    boardCopySuffix: 'Copy',
     untitledBoard: 'Untitled Board',
   },
 };
@@ -220,7 +226,11 @@ function verifyToken(token) {
     .createHmac('sha256', JWT_SECRET)
     .update(`${header}.${body}`)
     .digest('base64url');
-  if (signature !== expectedSig) return null;
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
@@ -489,6 +499,62 @@ app.post('/api/boards', (req, res) => {
   } catch (error) {
     console.error('Pano oluşturma hatası:', error);
     return res.status(500).json({ message: m.boardCreateError });
+  }
+});
+
+app.post('/api/boards/:boardId/duplicate', (req, res) => {
+  const m = API_MESSAGES[getReqLang(req)];
+  try {
+    const authUser = getAuthUser(req);
+    const { boardId } = req.params;
+    const source = db.getBoardById(boardId);
+    if (!source) {
+      return res.status(404).json({ message: m.boardNotFound });
+    }
+
+    if (source.ownerId) {
+      if (!authUser) {
+        return res.status(401).json({ message: m.authRequired });
+      }
+      const isMember =
+        source.ownerId === authUser.id ||
+        (Array.isArray(source.collaboratorsDetails) &&
+          source.collaboratorsDetails.some((c) => c.userId === authUser.id));
+      if (!isMember) {
+        return res.status(403).json({ message: m.editForbidden });
+      }
+    }
+
+    const groupIdMap = new Map();
+    const clonedElements = (Array.isArray(source.elements) ? source.elements : []).map((el) => {
+      let nextGroupId;
+      if (el.groupId) {
+        if (!groupIdMap.has(el.groupId)) {
+          groupIdMap.set(el.groupId, crypto.randomUUID());
+        }
+        nextGroupId = groupIdMap.get(el.groupId);
+      }
+      return {
+        ...el,
+        points: Array.isArray(el.points) ? [...el.points] : undefined,
+        id: crypto.randomUUID(),
+        groupId: nextGroupId,
+      };
+    });
+
+    const baseTitle = (source.title || m.untitledBoard).trim();
+    const duplicated = db.createBoard({
+      title: `${baseTitle} (${m.boardCopySuffix})`.slice(0, 120),
+      ownerUser: authUser,
+      background: source.background ? { ...source.background } : undefined,
+      elements: clonedElements,
+    });
+    db.saveDbNow();
+
+    return res.status(201).json({ board: duplicated });
+  } catch (error) {
+    console.error('Pano kopyalama hatası:', error);
+    return res.status(500).json({ message: m.boardDuplicateError });
   }
 });
 
@@ -939,6 +1005,7 @@ io.on('connection', (socket) => {
 
     if (oldBoardId && oldBoardId !== boardId) {
       broadcastRoomUsers(oldBoardId);
+      io.to(oldBoardId).emit('user-disconnected', socket.id);
     }
     broadcastRoomUsers(boardId);
 
@@ -1017,16 +1084,50 @@ io.on('connection', (socket) => {
       socket.emit('permission-denied', { code: 'VIEW_ONLY', boardId });
       return;
     }
-    socket.to(boardId).emit('board-meta-updated', { title, background });
 
-    if (title !== undefined) board.title = title;
-    if (background !== undefined) board.background = background;
+    const sanitizedMeta = {};
+    if (typeof title === 'string') {
+      const trimmedTitle = title.trim().slice(0, 120);
+      if (trimmedTitle) {
+        board.title = trimmedTitle;
+        sanitizedMeta.title = trimmedTitle;
+      }
+    }
+    if (background && typeof background === 'object') {
+      const allowedTypes = new Set(['plain', 'grid', 'dots', 'lines']);
+      const nextBg = {
+        ...(board.background || { type: 'grid', bgColor: '#f8fafc', patternColor: '#cbd5e1' }),
+      };
+      if (typeof background.type === 'string' && allowedTypes.has(background.type)) {
+        nextBg.type = background.type;
+      }
+      if (typeof background.bgColor === 'string' && background.bgColor.trim()) {
+        nextBg.bgColor = background.bgColor.trim().slice(0, 32);
+      }
+      if (typeof background.patternColor === 'string' && background.patternColor.trim()) {
+        nextBg.patternColor = background.patternColor.trim().slice(0, 32);
+      }
+      board.background = nextBg;
+      sanitizedMeta.background = nextBg;
+    }
+
+    if (Object.keys(sanitizedMeta).length === 0) return;
+    socket.to(boardId).emit('board-meta-updated', sanitizedMeta);
     db.saveBoard(board);
   });
 
   socket.on('cursor-move', ({ boardId, cursorData }) => {
-    if (!boardId) return;
-    socket.to(boardId).emit('cursor-move', { socketId: socket.id, ...cursorData });
+    if (!boardId || !cursorData || typeof cursorData !== 'object') return;
+    const x = Number(cursorData.x);
+    const y = Number(cursorData.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    socket.to(boardId).emit('cursor-move', {
+      socketId: socket.id,
+      x,
+      y,
+      color: typeof cursorData.color === 'string' ? cursorData.color.slice(0, 32) : '#2563eb',
+      username: typeof cursorData.username === 'string' ? cursorData.username.slice(0, 60) : undefined,
+    });
   });
 
   socket.on('laser-pointer', ({ boardId, strokeId, color, points }) => {
@@ -1190,9 +1291,11 @@ io.on('connection', (socket) => {
       }
       const bId = info.boardId;
       socketPresence.delete(socket.id);
-      if (bId) broadcastRoomUsers(bId);
+      if (bId) {
+        broadcastRoomUsers(bId);
+        io.to(bId).emit('user-disconnected', socket.id);
+      }
     }
-    socket.broadcast.emit('user-disconnected', socket.id);
   });
 });
 
@@ -1211,6 +1314,8 @@ app.get('/api/health', (req, res) => {
     database: db.isMongoConnected() ? 'mongodb' : 'local',
     usersCount: db.getUsers().length,
     boardsCount: db.getAllBoards().length,
+    activeConnections: io.engine.clientsCount,
+    uptimeSeconds: Math.floor(process.uptime()),
   });
 });
 

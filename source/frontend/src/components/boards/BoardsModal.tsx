@@ -5,7 +5,7 @@ import { useAuthStore, BoardSummary } from '@/store/useAuthStore';
 import { useBoardStore } from '@/store/useBoardStore';
 import { useTranslation } from '@/store/useLanguageStore';
 import {
-  FolderKanban, Plus, Trash2, ExternalLink, X, Clock, Layers, Check, Save, Search, Users
+  FolderKanban, Plus, Trash2, ExternalLink, X, Clock, Layers, Check, Save, Search, Users, Copy, ArrowUpDown
 } from 'lucide-react';
 
 function getBoardPreviewStyle(board: BoardSummary): React.CSSProperties {
@@ -45,6 +45,7 @@ export default function BoardsModal() {
     isLoadingBoards,
     fetchBoards,
     createBoard,
+    duplicateBoard,
     openBoard,
     deleteBoard,
     saveCurrentBoard,
@@ -59,7 +60,9 @@ export default function BoardsModal() {
   const [newBoardTitle, setNewBoardTitle] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<'all' | 'mine' | 'shared'>('all');
+  const [sortBy, setSortBy] = useState<'updated' | 'title' | 'elements'>('updated');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
@@ -104,18 +107,37 @@ export default function BoardsModal() {
     }
   };
 
-  const filteredBoards = boards.filter((b) => {
-    if (filterTab === 'mine' && b.isOwner === false) return false;
-    if (filterTab === 'shared' && b.isOwner !== false) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      return (
-        b.title.toLowerCase().includes(q) ||
-        (b.ownerName || '').toLowerCase().includes(q)
-      );
+  const handleDuplicateBoard = async (targetBoardId: string) => {
+    setDuplicatingId(targetBoardId);
+    if (targetBoardId === currentBoardId) {
+      await saveCurrentBoard();
     }
-    return true;
-  });
+    await duplicateBoard(targetBoardId);
+    setDuplicatingId(null);
+  };
+
+  const filteredBoards = boards
+    .filter((b) => {
+      if (filterTab === 'mine' && b.isOwner === false) return false;
+      if (filterTab === 'shared' && b.isOwner !== false) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          b.title.toLowerCase().includes(q) ||
+          (b.ownerName || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'title') {
+        return (a.title || '').localeCompare(b.title || '', dateLocale);
+      }
+      if (sortBy === 'elements') {
+        return (b.elementCount || 0) - (a.elementCount || 0);
+      }
+      return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+    });
 
   const sharedCount = boards.filter((b) => b.isOwner === false).length;
 
@@ -217,15 +239,30 @@ export default function BoardsModal() {
               </button>
             </div>
 
-            <div className="relative sm:w-56">
-              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.boards.searchPlaceholder}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-stone-50 border border-zinc-200/90 rounded-xl outline-none focus:border-teal-600 focus:bg-white text-zinc-800"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative flex items-center">
+                <ArrowUpDown size={12} className="absolute left-2.5 text-zinc-400 pointer-events-none" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'updated' | 'title' | 'elements')}
+                  className="pl-7 pr-2.5 py-1.5 text-xs font-medium bg-stone-50 border border-zinc-200/90 rounded-xl outline-none focus:border-teal-600 focus:bg-white text-zinc-700 cursor-pointer"
+                >
+                  <option value="updated">{t.boards.sortUpdated}</option>
+                  <option value="title">{t.boards.sortTitle}</option>
+                  <option value="elements">{t.boards.sortElements}</option>
+                </select>
+              </div>
+
+              <div className="relative sm:w-52 flex-1 sm:flex-initial">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.boards.searchPlaceholder}
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-stone-50 border border-zinc-200/90 rounded-xl outline-none focus:border-teal-600 focus:bg-white text-zinc-800"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -359,14 +396,29 @@ export default function BoardsModal() {
                               )}
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(board.boardId)}
-                              className="w-7 h-7 rounded-xl text-zinc-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
-                              title={board.isOwner === false ? t.boards.leaveTooltip : t.boards.deleteTooltip}
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleDuplicateBoard(board.boardId)}
+                                disabled={duplicatingId === board.boardId}
+                                className="w-7 h-7 rounded-xl text-zinc-400 hover:text-teal-700 hover:bg-teal-50 disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer"
+                                title={
+                                  duplicatingId === board.boardId
+                                    ? t.boards.duplicating
+                                    : t.boards.duplicateTooltip
+                                }
+                              >
+                                <Copy size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(board.boardId)}
+                                className="w-7 h-7 rounded-xl text-zinc-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition-colors cursor-pointer"
+                                title={board.isOwner === false ? t.boards.leaveTooltip : t.boards.deleteTooltip}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           </>
                         )}
                       </div>

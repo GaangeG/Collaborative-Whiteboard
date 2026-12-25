@@ -10,7 +10,10 @@ import {
   isLabelableShape,
   getDefaultLabelColor,
 } from '@/utils/canvasGeometry';
-import { Trash2, BringToFront, SendToBack, Copy, ChevronDown, Type, Lock, Unlock, Group, Ungroup, SlidersHorizontal } from 'lucide-react';
+import {
+  Trash2, BringToFront, SendToBack, Copy, ChevronDown, Type, Lock, Unlock,
+  Group, Ungroup, SlidersHorizontal, RotateCw, Layers, ArrowUp, ArrowDown
+} from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -51,6 +54,8 @@ export default function ContextMenu({
   const updateElement = useBoardStore((s) => s.updateElement);
   const bringToFront = useBoardStore((s) => s.bringToFront);
   const sendToBack = useBoardStore((s) => s.sendToBack);
+  const bringForward = useBoardStore((s) => s.bringForward);
+  const sendBackward = useBoardStore((s) => s.sendBackward);
   const toggleLockElements = useBoardStore((s) => s.toggleLockElements);
   const groupElements = useBoardStore((s) => s.groupElements);
   const ungroupElements = useBoardStore((s) => s.ungroupElements);
@@ -59,7 +64,7 @@ export default function ContextMenu({
   const boardRole = useBoardStore((s) => s.boardRole);
 
   const { t } = useTranslation();
-  const [openDropdown, setOpenDropdown] = useState<'stroke' | 'fill' | 'label' | 'style' | 'align' | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<'stroke' | 'fill' | 'label' | 'style' | 'align' | 'layers' | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -212,11 +217,38 @@ export default function ContextMenu({
   const handleBringToFront = () => {
     bringToFront(selectedElementIds);
     emitSyncBoard(useBoardStore.getState().elements);
+    setOpenDropdown(null);
+  };
+
+  const handleBringForward = () => {
+    bringForward(selectedElementIds);
+    emitSyncBoard(useBoardStore.getState().elements);
+  };
+
+  const handleSendBackward = () => {
+    sendBackward(selectedElementIds);
+    emitSyncBoard(useBoardStore.getState().elements);
   };
 
   const handleSendToBack = () => {
     sendToBack(selectedElementIds);
     emitSyncBoard(useBoardStore.getState().elements);
+    setOpenDropdown(null);
+  };
+
+  const canRotate = unlockedSelected.some((el) => el.type !== 'sticky');
+
+  const handleRotate90 = () => {
+    const targets = unlockedSelected.filter((el) => el.type !== 'sticky');
+    if (targets.length === 0) return;
+    const state = useBoardStore.getState();
+    state.saveHistory();
+    const targetIds = new Set(targets.map((el) => el.id));
+    const nextElements = state.elements.map((el) =>
+      targetIds.has(el.id) ? { ...el, rotation: (((el.rotation as number) || 0) + 90) % 360 } : el
+    );
+    state.setElements(nextElements);
+    emitSyncBoard(nextElements);
   };
 
   const handleToggleLock = () => {
@@ -290,6 +322,15 @@ export default function ContextMenu({
       ref={menuRef}
       className="absolute top-4 left-1/2 -translate-x-1/2 studio-panel px-2.5 py-1.5 rounded-2xl flex items-center gap-1 z-50 animate-in slide-in-from-top-3 fade-in duration-150 select-none"
     >
+      {selectedElementIds.length > 1 && (
+        <>
+          <span className="px-2 py-1 rounded-xl bg-teal-50 border border-teal-200/80 text-teal-800 text-[11px] font-bold whitespace-nowrap">
+            {t.contextMenu.selectionCount(selectedElementIds.length)}
+          </span>
+          <div className="w-px h-5 bg-zinc-200/90 mx-0.5" />
+        </>
+      )}
+
       {hasStyleControls && (
       <div className="relative">
         <button
@@ -765,22 +806,83 @@ export default function ContextMenu({
       <div className="w-px h-5 bg-zinc-200/90 mx-0.5" />
 
       <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={handleBringToFront}
-          className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:text-zinc-950 hover:bg-stone-100 rounded-xl transition-colors cursor-pointer"
-          title={t.contextMenu.bringToFront}
-        >
-          <BringToFront size={15} />
-        </button>
-        <button
-          type="button"
-          onClick={handleSendToBack}
-          className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:text-zinc-950 hover:bg-stone-100 rounded-xl transition-colors cursor-pointer"
-          title={t.contextMenu.sendToBack}
-        >
-          <SendToBack size={15} />
-        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenDropdown(openDropdown === 'layers' ? null : 'layers')}
+            className={`w-7 h-7 flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+              openDropdown === 'layers'
+                ? 'bg-zinc-900 text-white shadow-xs'
+                : 'text-zinc-600 hover:text-zinc-950 hover:bg-stone-100'
+            }`}
+            title={t.contextMenu.layersTooltip}
+          >
+            <Layers size={15} />
+          </button>
+
+          {openDropdown === 'layers' && (
+            <div className="absolute top-full right-0 mt-2.5 studio-popover p-1.5 rounded-2xl w-52 animate-in fade-in slide-in-from-top-2 duration-150 z-50">
+              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-2.5 pt-1 pb-1.5">
+                {t.contextMenu.layersTitle}
+              </p>
+              <button
+                type="button"
+                onClick={handleBringToFront}
+                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-stone-100 text-zinc-700 text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <BringToFront size={13} />
+                  <span>{t.contextMenu.bringToFront}</span>
+                </span>
+                <kbd className="text-[9px] font-mono text-zinc-400">Ctrl+⇧+]</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={handleBringForward}
+                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-stone-100 text-zinc-700 text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <ArrowUp size={13} />
+                  <span>{t.contextMenu.bringForward}</span>
+                </span>
+                <kbd className="text-[9px] font-mono text-zinc-400">Ctrl+]</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={handleSendBackward}
+                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-stone-100 text-zinc-700 text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <ArrowDown size={13} />
+                  <span>{t.contextMenu.sendBackward}</span>
+                </span>
+                <kbd className="text-[9px] font-mono text-zinc-400">Ctrl+[</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={handleSendToBack}
+                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-stone-100 text-zinc-700 text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <SendToBack size={13} />
+                  <span>{t.contextMenu.sendToBack}</span>
+                </span>
+                <kbd className="text-[9px] font-mono text-zinc-400">Ctrl+⇧+[</kbd>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {canRotate && (
+          <button
+            type="button"
+            onClick={handleRotate90}
+            className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:text-zinc-950 hover:bg-stone-100 rounded-xl transition-colors cursor-pointer"
+            title={t.contextMenu.rotate90Tooltip}
+          >
+            <RotateCw size={14} />
+          </button>
+        )}
         <button
           type="button"
           onClick={handleDuplicate}

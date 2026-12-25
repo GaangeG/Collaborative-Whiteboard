@@ -105,6 +105,11 @@ export interface TranslationDictionary {
     tabMine: (count: number) => string;
     tabShared: (count: number) => string;
     searchPlaceholder: string;
+    sortUpdated: string;
+    sortTitle: string;
+    sortElements: string;
+    duplicateTooltip: string;
+    duplicating: string;
     loading: string;
     emptySearch: string;
     emptyList: string;
@@ -263,7 +268,13 @@ export interface TranslationDictionary {
     distributeVertical: string;
     distributeVerticalShort: string;
     thicknessTooltip: (px: number) => string;
+    selectionCount: (count: number) => string;
+    rotate90Tooltip: string;
+    layersTooltip: string;
+    layersTitle: string;
     bringToFront: string;
+    bringForward: string;
+    sendBackward: string;
     sendToBack: string;
     groupTooltip: string;
     ungroupTooltip: string;
@@ -311,6 +322,11 @@ export interface TranslationDictionary {
     exportMenuTooltip: string;
     exportPngFullTitle: string;
     exportPngFullDesc: string;
+    exportPngSelectionTitle: string;
+    exportPngSelectionDesc: (count: number) => string;
+    exportSvgTitle: string;
+    exportSvgDesc: string;
+    exportSvgSuccess: string;
     exportJsonTitle: string;
     exportJsonDesc: string;
     importJsonTitle: string;
@@ -321,6 +337,9 @@ export interface TranslationDictionary {
     zoomOutTooltip: string;
     resetZoomTooltip: string;
     zoomInTooltip: string;
+    zoomPresetsTitle: string;
+    zoomFitAll: string;
+    zoomFitSelection: string;
     fitToScreenTooltip: string;
     minimapTitle: string;
     minimapTooltip: string;
@@ -353,6 +372,7 @@ export interface TranslationDictionary {
       constrainDrawKey: string;
       fitView: string;
       fitViewKey: string;
+      layerOrder: string;
     };
   };
   comments: {

@@ -9,7 +9,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useTranslation } from '@/store/useLanguageStore';
 import {
   ZoomIn, ZoomOut, Maximize2, Download, Keyboard, X, ImagePlus,
-  FileJson, Upload, ImageDown, ChevronUp, Map as MapIcon, Magnet
+  FileJson, FileCode2, Upload, ImageDown, ChevronUp, Map as MapIcon, Magnet
 } from 'lucide-react';
 import RichTextEditor from '@/components/canvas/RichTextEditor';
 import ShapeLabelEditor from '@/components/canvas/ShapeLabelEditor';
@@ -24,6 +24,7 @@ import { buildTemplateElements } from '@/utils/boardTemplates';
 import {
   exportStageToFullPng,
   exportBoardToJson,
+  exportBoardToSvg,
   parseBoardBackupJson,
 } from '@/utils/boardExport';
 import {
@@ -196,6 +197,7 @@ export default function CanvasArea({
   const [isInteracting, setIsInteracting] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showZoomMenu, setShowZoomMenu] = useState(false);
   const [showMinimap, setShowMinimap] = useState(false);
 
   const stageRef = useRef<Konva.Stage>(null);
@@ -203,6 +205,7 @@ export default function CanvasArea({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const zoomMenuRef = useRef<HTMLDivElement>(null);
   const stagePosRef = useRef(stagePos);
   const scaleRef = useRef(scale);
   const dragCounterRef = useRef(0);
@@ -279,15 +282,18 @@ export default function CanvasArea({
   }, []);
 
   useEffect(() => {
-    if (!showExportMenu) return;
+    if (!showExportMenu && !showZoomMenu) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      if (showExportMenu && exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
         setShowExportMenu(false);
+      }
+      if (showZoomMenu && zoomMenuRef.current && !zoomMenuRef.current.contains(e.target as Node)) {
+        setShowZoomMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showExportMenu]);
+  }, [showExportMenu, showZoomMenu]);
 
   const insertImageFiles = useCallback(
     async (files: File[], dropClientPos?: { x: number; y: number }) => {
@@ -691,6 +697,24 @@ export default function CanvasArea({
           e.preventDefault();
           const redone = useBoardStore.getState().redo();
           if (redone) emitSyncBoard(redone);
+        }
+        else if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
+          const state = useBoardStore.getState();
+          if (state.selectedElementIds && state.selectedElementIds.length > 0) {
+            e.preventDefault();
+            const prevElements = state.elements;
+            if (e.code === 'BracketRight') {
+              if (e.shiftKey) state.bringToFront(state.selectedElementIds);
+              else state.bringForward(state.selectedElementIds);
+            } else {
+              if (e.shiftKey) state.sendToBack(state.selectedElementIds);
+              else state.sendBackward(state.selectedElementIds);
+            }
+            const nextElements = useBoardStore.getState().elements;
+            if (nextElements !== prevElements) {
+              emitSyncBoard(nextElements);
+            }
+          }
         }
       }
     };
@@ -2050,6 +2074,58 @@ export default function CanvasArea({
     }, 60);
   };
 
+  const handleExportSelectionPNG = () => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const state = useBoardStore.getState();
+    const currentSelected = [...state.selectedElementIds];
+    if (currentSelected.length === 0) return;
+    setShowExportMenu(false);
+    setSelectedElementIds([]);
+
+    setTimeout(() => {
+      void exportStageToFullPng(
+        stage,
+        useBoardStore.getState().elements,
+        useBoardStore.getState().background,
+        `${useBoardStore.getState().boardTitle}-selection`,
+        t.canvas.exportFilenamePrefix,
+        currentSelected
+      ).finally(() => {
+        setSelectedElementIds(currentSelected);
+      });
+    }, 60);
+  };
+
+  const handleExportSVG = () => {
+    setShowExportMenu(false);
+    const state = useBoardStore.getState();
+    exportBoardToSvg({
+      title: state.boardTitle,
+      background: state.background,
+      elements: state.elements,
+      fallbackFilename: t.canvas.exportFilenamePrefix,
+    });
+    showCanvasNotice(t.canvas.exportSvgSuccess);
+  };
+
+  const applyZoomPreset = (nextScale: number) => {
+    useBoardStore.getState().setFollowingSocketId(null);
+    const clamped = Math.max(0.1, Math.min(10, nextScale));
+    const curScale = scaleRef.current || 1;
+    const curPos = stagePosRef.current;
+    const centerX = dimensions.width / 2;
+    const centerY = dimensions.height / 2;
+    const worldCenterX = (centerX - curPos.x) / curScale;
+    const worldCenterY = (centerY - curPos.y) / curScale;
+    setScale(clamped);
+    setStagePos({
+      x: centerX - worldCenterX * clamped,
+      y: centerY - worldCenterY * clamped,
+    });
+    setShowZoomMenu(false);
+  };
+
   const handleExportJSON = () => {
     setShowExportMenu(false);
     const state = useBoardStore.getState();
@@ -3303,6 +3379,7 @@ export default function CanvasArea({
                 { label: t.canvas.shortcuts.resetZoom, key: 'Ctrl + 0' },
                 { label: t.canvas.shortcuts.fitView, key: t.canvas.shortcuts.fitViewKey },
                 { label: t.canvas.shortcuts.constrainDraw, key: t.canvas.shortcuts.constrainDrawKey },
+                { label: t.canvas.shortcuts.layerOrder, key: 'Ctrl + [ / ]' },
               ].map((item) => (
                 <div key={item.label} className="flex items-center justify-between gap-2">
                   <span className="text-zinc-600">{item.label}</span>
@@ -3329,6 +3406,40 @@ export default function CanvasArea({
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-zinc-800">{t.canvas.exportPngFullTitle}</span>
                   <span className="block text-[10px] text-zinc-500 leading-tight mt-0.5">{t.canvas.exportPngFullDesc}</span>
+                </span>
+              </button>
+
+              {selectedElementIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleExportSelectionPNG}
+                  className="w-full px-2.5 py-2 rounded-xl hover:bg-indigo-50/80 text-left flex items-start gap-2.5 transition-colors cursor-pointer group mt-0.5"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors mt-0.5">
+                    <ImageDown size={14} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-zinc-800">
+                      {t.canvas.exportPngSelectionTitle}
+                    </span>
+                    <span className="block text-[10px] text-zinc-500 leading-tight mt-0.5">
+                      {t.canvas.exportPngSelectionDesc(selectedElementIds.length)}
+                    </span>
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleExportSVG}
+                className="w-full px-2.5 py-2 rounded-xl hover:bg-emerald-50/80 text-left flex items-start gap-2.5 transition-colors cursor-pointer group mt-0.5"
+              >
+                <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors mt-0.5">
+                  <FileCode2 size={14} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-zinc-800">{t.canvas.exportSvgTitle}</span>
+                  <span className="block text-[10px] text-zinc-500 leading-tight mt-0.5">{t.canvas.exportSvgDesc}</span>
                 </span>
               </button>
 
@@ -3376,6 +3487,7 @@ export default function CanvasArea({
             onClick={() => {
               setShowExportMenu((prev) => !prev);
               setShowShortcuts(false);
+              setShowZoomMenu(false);
             }}
             className={`px-2.5 py-1.5 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
               showExportMenu
@@ -3404,18 +3516,100 @@ export default function CanvasArea({
           <ZoomOut size={15} />
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            useBoardStore.getState().setFollowingSocketId(null);
-            setScale(1);
-            setStagePos({ x: 0, y: 0 });
-          }}
-          className="px-2 py-1 text-xs font-bold font-mono text-zinc-800 hover:bg-stone-100 rounded-xl transition-colors min-w-[48px] text-center cursor-pointer"
-          title={t.canvas.resetZoomTooltip}
-        >
-          {t.canvas.formatZoomPercent(Math.round(scale * 100))}
-        </button>
+        <div ref={zoomMenuRef} className="relative">
+          {showZoomMenu && (
+            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 studio-popover p-1.5 rounded-2xl w-44 animate-in fade-in slide-in-from-bottom-2 duration-150">
+              <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest px-2.5 pt-1 pb-1.5">
+                {t.canvas.zoomPresetsTitle}
+              </p>
+              <div className="grid grid-cols-3 gap-1 px-1 pb-1.5">
+                {[0.25, 0.5, 0.75, 1, 1.5, 2].map((preset) => {
+                  const isActive = Math.abs(scale - preset) < 0.03;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => applyZoomPreset(preset)}
+                      className={`py-1.5 rounded-xl text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-zinc-900 text-white shadow-xs'
+                          : 'bg-stone-50 hover:bg-stone-200/80 text-zinc-700'
+                      }`}
+                    >
+                      {t.canvas.formatZoomPercent(Math.round(preset * 100))}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="h-px bg-zinc-200/80 my-1 mx-1.5" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  useBoardStore.getState().setFollowingSocketId(null);
+                  handleFitToScreen();
+                  setShowZoomMenu(false);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-stone-100 text-zinc-700 text-xs font-medium flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <span className="truncate">{t.canvas.zoomFitAll}</span>
+                <kbd className="text-[9px] font-mono text-zinc-400 shrink-0">⇧+1</kbd>
+              </button>
+
+              {selectedElementIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const state = useBoardStore.getState();
+                    const selSet = new Set(state.selectedElementIds);
+                    const selEls = state.elements.filter((el) => selSet.has(el.id));
+                    if (selEls.length > 0) {
+                      state.setFollowingSocketId(null);
+                      fitElementsToScreen(selEls);
+                    }
+                    setShowZoomMenu(false);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-xl hover:bg-stone-100 text-zinc-700 text-xs font-medium flex items-center justify-between transition-colors cursor-pointer"
+                >
+                  <span className="truncate">{t.canvas.zoomFitSelection}</span>
+                  <kbd className="text-[9px] font-mono text-zinc-400 shrink-0">⇧+2</kbd>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  useBoardStore.getState().setFollowingSocketId(null);
+                  setScale(1);
+                  setStagePos({ x: 0, y: 0 });
+                  setShowZoomMenu(false);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl hover:bg-teal-50 text-teal-700 text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer"
+              >
+                <span>{t.canvas.formatZoomPercent(100)}</span>
+                <kbd className="text-[9px] font-mono text-teal-600/80 shrink-0">Ctrl+0</kbd>
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowZoomMenu((prev) => !prev);
+              setShowExportMenu(false);
+              setShowShortcuts(false);
+            }}
+            className={`px-2 py-1 text-xs font-bold font-mono rounded-xl transition-colors min-w-[48px] text-center cursor-pointer ${
+              showZoomMenu
+                ? 'bg-zinc-900 text-white shadow-xs'
+                : 'text-zinc-800 hover:bg-stone-100'
+            }`}
+            title={t.canvas.zoomPresetsTitle}
+          >
+            {t.canvas.formatZoomPercent(Math.round(scale * 100))}
+          </button>
+        </div>
 
         <button
           type="button"
@@ -3464,6 +3658,7 @@ export default function CanvasArea({
             setShowMinimap((prev) => !prev);
             setShowShortcuts(false);
             setShowExportMenu(false);
+            setShowZoomMenu(false);
           }}
           className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all cursor-pointer ${showMinimap
               ? 'bg-zinc-900 text-white shadow-xs'
@@ -3479,6 +3674,7 @@ export default function CanvasArea({
           onClick={() => {
             setShowShortcuts((prev) => !prev);
             setShowExportMenu(false);
+            setShowZoomMenu(false);
             setShowMinimap(false);
           }}
           className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all cursor-pointer ${showShortcuts

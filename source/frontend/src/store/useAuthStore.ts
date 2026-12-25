@@ -80,6 +80,7 @@ interface AuthState {
 
   fetchBoards: () => Promise<BoardSummary[]>;
   createBoard: (title?: string) => Promise<BoardSummary | null>;
+  duplicateBoard: (boardId: string) => Promise<BoardSummary | null>;
   openBoard: (boardId: string) => Promise<boolean>;
   saveCurrentBoard: (customTitle?: string) => Promise<boolean>;
   deleteBoard: (boardId: string) => Promise<boolean>;
@@ -353,6 +354,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return created;
       }
       return null;
+    } catch {
+      return null;
+    }
+  },
+
+  duplicateBoard: async (boardId) => {
+    const { token } = get();
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/api/boards/${encodeURIComponent(boardId)}/duplicate`,
+        {
+          method: 'POST',
+          headers: buildApiHeaders(token, true),
+        }
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      await get().fetchBoards();
+      return (data.board as BoardSummary) || null;
     } catch {
       return null;
     }
